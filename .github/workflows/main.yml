@@ -38,12 +38,12 @@ jobs:
       packages: ${{ steps.matrix.outputs.packages }}
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: &checkout-action actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        uses: &install-nix-action cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: &nix-extra-conf |
             experimental-features = nix-command flakes
@@ -53,8 +53,8 @@ jobs:
             connect-timeout = 5
             http-connections = 64
             max-substitution-jobs = 64
-            extra-substituters = https://nix-cache.sped0n.com/nix-cache?priority=30
-            extra-trusted-public-keys = nix-cache.sped0n.com-1:2QjPOhbTs8xHYPpe0tuGIQQ+DFmEZMv05UAfHzU9Crg=
+            extra-substituters = https://niche.sped0n.com?priority=30
+            extra-trusted-public-keys = niche.sped0n.com-1:hXK6A4GMOzYpSNE6+mqwsifvXpeCcz54xLfurp7e1QE=
 
       - name: Run prek checks
         run: |
@@ -90,12 +90,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: *checkout-action
         with:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        uses: *install-nix-action
         with:
           extra_nix_config: *nix-extra-conf
 
@@ -132,13 +132,13 @@ jobs:
           printf 'paths<<EOF\n%s\nEOF\n' "$paths" >> "$GITHUB_OUTPUT"
 
       - name: Publish package to Nix cache
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        if: &default-branch-non-pr github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
         uses: ./.github/actions/push-nix-cache
         with:
           paths: ${{ steps.package.outputs.paths }}
-        env:
-          NIX_CACHE_SECRET_ACCESS_KEY: ${{ secrets.NIX_CACHE_SECRET_ACCESS_KEY }}
-          NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
+        env: &niche-key-env
+          NICHE_SECRET_ACCESS_KEY: ${{ secrets.NICHE_SECRET_ACCESS_KEY }}
+          NICHE_SIGNING_KEY: ${{ secrets.NICHE_SIGNING_KEY }}
 
       - name: Show ccache stats
         if: ${{ always() }}
@@ -149,7 +149,7 @@ jobs:
           sudo --preserve-env=CCACHE_DIR "$(command -v ccache)" -svv
 
       - name: Save ccache
-        if: success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+        if: &save-ccache-condition success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
         uses: ./.github/actions/save-ccache
         with:
           directory: ${{ env.CCACHE_DIR }}
@@ -171,19 +171,14 @@ jobs:
             system: aarch64-linux
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: *checkout-action
         with:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        uses: *install-nix-action
         with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            fallback = true
-            extra-substituters = https://nix-cache.sped0n.com/nix-cache?priority=30
-            extra-trusted-public-keys = nix-cache.sped0n.com-1:2QjPOhbTs8xHYPpe0tuGIQQ+DFmEZMv05UAfHzU9Crg=
-            extra-sandbox-paths = /nix/var/cache/ccache
+          extra_nix_config: *nix-extra-conf
 
       - name: Restore compiler cache
         id: ccache-restore
@@ -231,7 +226,7 @@ jobs:
 
       - name: Collect example cache paths
         id: example-cache
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        if: *default-branch-non-pr
         run: |
           package_names=$(nix eval --json --file packages/chip-examples/apps.nix \
             --apply 'apps: builtins.attrNames apps ++ [ "chip-examples" ]' | jq -r '.[]')
@@ -243,16 +238,14 @@ jobs:
           printf 'paths<<EOF\n%s\nEOF\n' "$paths" >> "$GITHUB_OUTPUT"
 
       - name: Publish examples to Nix cache
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        if: *default-branch-non-pr
         uses: ./.github/actions/push-nix-cache
         with:
           paths: ${{ steps.example-cache.outputs.paths }}
-        env:
-          NIX_CACHE_SECRET_ACCESS_KEY: ${{ secrets.NIX_CACHE_SECRET_ACCESS_KEY }}
-          NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
+        env: *niche-key-env
 
       - name: Prepare checked image artifact
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        if: *default-branch-non-pr
         env:
           CHIP_VERSION: ${{ steps.image.outputs.tag }}
         run: |
@@ -260,7 +253,7 @@ jobs:
           printf '%s\n' "$CHIP_VERSION" > version.txt
 
       - name: Upload checked image
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        if: *default-branch-non-pr
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: image-${{ matrix.arch }}
@@ -271,26 +264,26 @@ jobs:
           retention-days: 1
 
       - name: Save compiler cache
-        if: success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+        if: *save-ccache-condition
         uses: ./.github/actions/save-ccache
         with:
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
   publish-image:
     needs: image
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+    if: *default-branch-non-pr
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: *checkout-action
         with:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        uses: *install-nix-action
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes

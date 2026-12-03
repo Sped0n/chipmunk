@@ -38,12 +38,12 @@ inputs.chipmunk.url = "github:Sped0n/chipmunk";
 
 ### Binary cache
 
-Cache URL: <https://nix-cache.sped0n.com/nix-cache>
+Cache URL: <https://niche.sped0n.com>
 
 Public signing key:
 
 ```text
-nix-cache.sped0n.com-1:2QjPOhbTs8xHYPpe0tuGIQQ+DFmEZMv05UAfHzU9Crg=
+niche.sped0n.com-1:hXK6A4GMOzYpSNE6+mqwsifvXpeCcz54xLfurp7e1QE=
 ```
 
 ## Docker usage
