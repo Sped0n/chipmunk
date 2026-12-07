@@ -43,7 +43,7 @@ Cache URL: <https://niche.sped0n.com>
 Public signing key:
 
 ```text
-niche.sped0n.com-1:hXK6A4GMOzYpSNE6+mqwsifvXpeCcz54xLfurp7e1QE=
+niche.sped0n.com-2:wrRwxgkQxFtFAklOqLo6NI43FNcx0k2JvZ5mY2CMWl4=
 ```
 
 ## Docker usage

@@ -137,6 +137,7 @@ jobs:
         with:
           paths: ${{ steps.package.outputs.paths }}
         env: &niche-key-env
+          NICHE_ACCESS_KEY_ID: ${{ secrets.NICHE_ACCESS_KEY_ID }}
           NICHE_SECRET_ACCESS_KEY: ${{ secrets.NICHE_SECRET_ACCESS_KEY }}
           NICHE_SIGNING_KEY: ${{ secrets.NICHE_SIGNING_KEY }}
 
