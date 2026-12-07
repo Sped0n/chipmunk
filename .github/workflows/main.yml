@@ -114,7 +114,8 @@ jobs:
         name: Reset ccache stats
         run: |
           ccache=$(nix build --inputs-from . 'nixpkgs#ccache^out' --no-link --print-out-paths)
-          sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" -z
+          # Resetting a cold cache creates shard directories that Nix builders must be able to write to.
+          sudo --preserve-env=CCACHE_DIR CCACHE_UMASK=000 "$ccache/bin/ccache" -z
 
       - name: Build package
         id: package

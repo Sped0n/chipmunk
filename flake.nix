@@ -26,7 +26,9 @@
         ccacheWrapper = prev.ccacheWrapper.override {
           extraConfig = ''
             export CCACHE_COMPRESS=1
-            export CCACHE_SLOPPINESS=random_seed
+            export CCACHE_NOHASHDIR=1
+            export CCACHE_SLOPPINESS=locale,time_macros,random_seed,include_file_mtime,include_file_ctime,file_stat_matches,pch_defines
+            export CCACHE_COMPILERCHECK=content
             export CCACHE_UMASK=007
 
             if [ -d /nix/var/cache/ccache ] && [ -w /nix/var/cache/ccache ]; then
