@@ -75,7 +75,7 @@ jobs:
     runs-on: ${{ matrix.target.runner }}
     env:
       CCACHE_DIR: /nix/var/cache/ccache
-      CCACHE_MAX_SIZE: 200M
+      CCACHE_MAX_SIZE: 100M
     strategy:
       fail-fast: false
       matrix:
@@ -138,15 +138,22 @@ jobs:
 
       - &show-ccache-stats
         name: Trim ccache and show stats
+        id: ccache-stats
         if: ${{ always() && steps.ccache-restore.outcome == 'success' }}
         run: |
+          set -o pipefail
           ccache=$(nix build --inputs-from . 'nixpkgs#ccache^out' --no-link --print-out-paths)
           sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" -c
           sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" -svv
+          sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" --print-stats |
+            awk '$1 == "local_storage_write" && $2 > 0 { print "wrote-entries=true" }' >> "$GITHUB_OUTPUT"
 
       - &save-ccache
         name: Save ccache
-        if: success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+        if: >-
+          success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+          && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+          && steps.ccache-stats.outputs.wrote-entries == 'true'
         uses: ./.github/actions/save-ccache
         with:
           directory: ${{ env.CCACHE_DIR }}
@@ -184,7 +191,7 @@ jobs:
         uses: ./.github/actions/restore-ccache
         with:
           directory: ${{ env.CCACHE_DIR }}
-          max-size: 1G
+          max-size: 500M
           key: ccache-image-v2-${{ runner.arch }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
           restore-keys: ccache-image-v2-${{ runner.arch }}-
 
