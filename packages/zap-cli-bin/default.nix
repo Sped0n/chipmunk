@@ -2,14 +2,15 @@
   lib,
   stdenv,
   buildNpmPackage,
+  darwin,
   fetchFromGitHub,
-  nodejs_24,
+  nodejs_26,
   python3,
 }:
 buildNpmPackage {
   pname = "zap-cli-bin";
   version = "2026.11.20";
-  nodejs = nodejs_24;
+  nodejs = nodejs_26;
 
   src = fetchFromGitHub {
     owner = "project-chip";
@@ -24,18 +25,19 @@ buildNpmPackage {
     ./0002-read-version-without-git.patch
   ];
 
-  nativeBuildInputs = [ python3 ];
+  nativeBuildInputs = [ python3 ] ++ lib.optional stdenv.hostPlatform.isDarwin darwin.sigtool;
   npmRebuildFlags = [ "--ignore-scripts" ];
 
   # Preserve the injected SEA blob and exclude the Node/npm build toolchain.
   dontPatchELF = true;
   dontStrip = true;
-  disallowedReferences = [ nodejs_24 ];
+  disallowedReferences = [ nodejs_26 ];
 
   buildPhase = ''
     runHook preBuild
 
     npm pkg set "version=$version"
+    patch --fuzz=0 -d node_modules/sqlite3/node_modules/node-addon-api -p1 < ${./0004-node-addon-api-fix-typed-array-enum.patch}
     npm rebuild sqlite3 --build-from-source
     node_modules/.bin/tsc
     install -Dm644 src-electron/db/zap-schema.sql dist/src-electron/db/zap-schema.sql
@@ -51,6 +53,9 @@ buildNpmPackage {
   installPhase = ''
     runHook preInstall
     install -Dm755 zap-cli "$out/bin/zap-cli"
+    ${lib.optionalString stdenv.hostPlatform.isDarwin ''
+      codesign --force --sign - "$out/bin/zap-cli"
+    ''}
     runHook postInstall
   '';
 

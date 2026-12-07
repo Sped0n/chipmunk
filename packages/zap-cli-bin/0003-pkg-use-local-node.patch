@@ -12,15 +12,7 @@ diff --git a/lib-es5/index.js b/lib-es5/index.js
 diff --git a/lib-es5/sea.js b/lib-es5/sea.js
 --- a/lib-es5/sea.js
 +++ b/lib-es5/sea.js
-@@ -325,6 +325,7 @@
-     }
-     // copy the executable as the output executable
-     await (0, promises_1.copyFile)(nodePath, outPath);
-+    await (0, promises_1.chmod)(outPath, 0o755);
-     log_1.log.info(`Injecting the blob into ${outPath}...`);
-     // No pre-strip of the downloaded node binary's signature on macOS:
-     // the final `codesign -f --sign -` in signMacOSIfNeeded force-replaces
-@@ -627,7 +628,12 @@
+@@ -625,20 +625,23 @@
          // compiled with USE_MAIN_CONTEXT_DEFAULT_LOADER, which is routed
          // to the default ESM loader.
          const bootstrapPath = (0, path_1.join)(tmpDir, 'sea-main.js');
@@ -34,3 +26,38 @@ diff --git a/lib-es5/sea.js b/lib-es5/sea.js
          // Build sea-config.json.
          //
          // useCodeCache is forwarded from the user's seaConfig (defaulting to
+         // false to match upstream Node defaults). It only affects bootstrap
+         // parse speed — the runtime VFS path is unaffected.
+         //
+         // useSnapshot is hard-forced to false: it is incompatible with the
+         // enhanced VFS bootstrap (see guard above) and an explicit `true`
+         // already throws earlier — this is just a defensive default.
+-        const blobPath = (0, path_1.join)(tmpDir, 'sea-prep.blob');
+         const seaConfig = {
+             main: bootstrapPath,
+-            output: blobPath,
+             disableExperimentalSEAWarning: true,
+             useCodeCache: opts.seaConfig?.useCodeCache ?? false,
+             useSnapshot: false,
+@@ -658,14 +661,11 @@
+-        const seaConfigFilePath = (0, path_1.join)(tmpDir, 'sea-config.json');
+         log_1.log.info('Creating sea-config.json file...');
+-        await (0, promises_1.writeFile)(seaConfigFilePath, JSON.stringify(seaConfig));
+-        await generateSeaBlob(seaConfigFilePath, await pickBlobGeneratorBinary(opts.targets, nodePaths, opts));
+-        // Read the blob once and share the buffer across all targets — avoids
+-        // N redundant disk reads and N peak buffer copies on multi-target builds.
+-        const blobData = await (0, promises_1.readFile)(blobPath);
+-        // Bake blob into each target executable
++        // Postject can corrupt the ELF symbol hash table on Linux arm64.
++        // Build directly with the local Node binary used for this host target.
+         await Promise.all(nodePaths.map(async (nodePath, i) => {
+-            const target = opts.targets[i];
+-            await bake(nodePath, target, blobData);
+-            await signMacOSIfNeeded(target.output, target, opts.signature, true);
++            const configPath = (0, path_1.join)(tmpDir, `sea-config-${i}.json`);
++            await (0, promises_1.writeFile)(configPath, JSON.stringify({
++                ...seaConfig, output: opts.targets[i].output,
++            }));
++            await execFileAsync(nodePath, ['--build-sea', configPath]);
+         }));
+     });
