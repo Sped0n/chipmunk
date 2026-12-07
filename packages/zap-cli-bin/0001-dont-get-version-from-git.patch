@@ -1,0 +1,34 @@
+--- a/src-script/script-util.js
++++ b/src-script/script-util.js
+@@ -248,30 +248,7 @@
+  *   git log -1 --format="{\"hash\": \"%H\",\"date\": \"%cI\"}"
+  * ads the timestamp and saves it into .version.json
+  */
+-async function stampVersion() {
+-  try {
+-    let out = await getStdout('{"hash": null,"date": null}', 'git', [
+-      'log',
+-      '-1',
+-      '--format={"hash": "%H","timestamp": %ct}'
+-    ])
+-    let version = JSON.parse(out)
+-    let d = new Date(version.timestamp * 1000) // git gives seconds, Date needs milliseconds
+-    let result = await setPackageJsonVersion(d, 'real')
+-    version.date = d
+-    version.zapVersion = result.version
+-    let versionFile = path.join(__dirname, '../.version.json')
+-    console.log(
+-      env.formatEmojiMessage(
+-        '🔍',
+-        `Git commit: ${version.hash} from ${version.date}`
+-      )
+-    )
+-    await fsp.writeFile(versionFile, JSON.stringify(version))
+-  } catch (err) {
+-    console.log(`Error retrieving version: ${err}`)
+-  }
+-}
++async function stampVersion() {}
+
+ /**
+  * Sets the version in package.json

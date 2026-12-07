@@ -1,0 +1,29 @@
+--- a/package.json
++++ b/package.json
+@@ -386,7 +386,7 @@
+     ],
+     "assets": [
+       "apack.json",
+-      ".version.json",
++      "package.json",
+       "dist/src-electron/icons/*",
+       "dist/src-electron/db/zap-schema.sql",
+       "zcl-builtin/**/*",
+--- a/src-electron/util/env.js
++++ b/src-electron/util/env.js
+@@ -580,13 +580,9 @@
+     }
+
+     try {
+-      let ver = require(locateProjectResource('./.version.json'))
+-      versionObject.hash = ver.hash
+-      versionObject.timestamp = ver.timestamp
+-      versionObject.date = ver.date
+-      versionObject.version = ver.zapVersion
++      versionObject.version = require(locateProjectResource('./package.json')).version
+     } catch {
+-      logError('Could not retrieve version from .version.json')
++      logError('Could not retrieve version from package.json')
+     }
+
+     try {

@@ -1,97 +1,78 @@
 {
-  fetchzip,
   lib,
-  makeWrapper,
-  asar,
+  stdenv,
+  buildNpmPackage,
+  fetchFromGitHub,
   nodejs_24,
-  stdenvNoCC,
+  python3,
 }:
-let
-  inherit (stdenvNoCC.hostPlatform) isDarwin isLinux;
-
-  sources = {
-    x86_64-linux = {
-      url = "https://github.com/project-chip/zap/releases/download/v2026.10.06/zap-linux-x64.zip";
-      hash = "sha256-8onV9jQy4j89YzESdIOaTzTHhCqP8lXlT3QI1tFM0ks=";
-    };
-    aarch64-linux = {
-      url = "https://github.com/project-chip/zap/releases/download/v2026.10.06/zap-linux-arm64.zip";
-      hash = "sha256-k1WUryDlXTcr22DYUWdu5sZlqi3+//9GGaP9n2g5CAc=";
-    };
-    aarch64-darwin = {
-      url = "https://github.com/project-chip/zap/releases/download/v2026.10.06/zap-mac-arm64.zip";
-      hash = "sha256-7RI+UDRB+Mn9OYK4jtQ0vV6x440O+kfQpI857S2MAHA=";
-    };
-  };
-
-  source =
-    sources.${stdenvNoCC.hostPlatform.system}
-      or (throw "zap-cli-bin is unsupported on ${stdenvNoCC.hostPlatform.system}");
-
-  linuxMainProcess = "${placeholder "out"}/libexec/zap-cli-app/dist/src-electron/main-process/main.js";
-in
-stdenvNoCC.mkDerivation {
+buildNpmPackage {
   pname = "zap-cli-bin";
-  version = "2026.10.06";
+  version = "2026.11.20";
+  nodejs = nodejs_24;
 
-  src = fetchzip {
-    inherit (source) url hash;
-    stripRoot = false;
+  src = fetchFromGitHub {
+    owner = "project-chip";
+    repo = "zap";
+    rev = "d4e6b994ea6a0f4999f7f17d777d44f82c216871";
+    hash = "sha256-kTKZ1S+Ar4Zf4K5uMLhREzWvAXtkMA8NE0qS51rc4rY=";
   };
+  npmDepsHash = "sha256-Axo6Xv8Ff/yuB80kHwGRz+3t+xXxljgk1tYMkPx5sJk=";
 
-  dontConfigure = true;
-  dontBuild = true;
-
-  nativeBuildInputs = lib.optionals isLinux [
-    makeWrapper
-    asar
+  patches = [
+    ./0001-dont-get-version-from-git.patch
+    ./0002-read-version-without-git.patch
   ];
 
-  doInstallCheck = stdenvNoCC.hostPlatform.system == stdenvNoCC.buildPlatform.system;
+  nativeBuildInputs = [ python3 ];
+  npmRebuildFlags = [ "--ignore-scripts" ];
+
+  # Preserve the injected SEA blob and exclude the Node/npm build toolchain.
+  dontPatchELF = true;
+  dontStrip = true;
+  disallowedReferences = [ nodejs_24 ];
+
+  buildPhase = ''
+    runHook preBuild
+
+    npm pkg set "version=$version"
+    npm rebuild sqlite3 --build-from-source
+    node_modules/.bin/tsc
+    install -Dm644 src-electron/db/zap-schema.sql dist/src-electron/db/zap-schema.sql
+    cp -r src-electron/icons dist/src-electron/
+    node_modules/.bin/quasar build
+
+    patch --fuzz=0 -d node_modules/@yao-pkg/pkg -p1 < ${./0003-pkg-use-local-node.patch}
+    node_modules/.bin/pkg --sea --targets host --public --compress GZip --output zap-cli .
+
+    runHook postBuild
+  '';
 
   installPhase = ''
     runHook preInstall
-
-    ${lib.optionalString isLinux ''
-      install -d "$out/bin"
-
-      asar extract ./resources/app.asar "$out/libexec/zap-cli-app"
-
-      # The CLI runs under Node, where Electron's API module is unavailable.
-      substituteInPlace "$out/libexec/zap-cli-app/dist/src-electron/util/env.js" \
-        --replace-fail "const electron = require('electron');" \
-          "const electron = process.versions.electron ? require('electron') : undefined;"
-
-      makeWrapper ${lib.getExe nodejs_24} "$out/bin/zap-cli" \
-        --argv0 zap-cli \
-        --add-flags ${lib.escapeShellArg linuxMainProcess}
-    ''}
-
-    ${lib.optionalString isDarwin ''
-      install -Dm755 ./zap-cli "$out/bin/zap-cli"
-    ''}
-
+    install -Dm755 zap-cli "$out/bin/zap-cli"
     runHook postInstall
   '';
 
+  doInstallCheck = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
   installCheckPhase = ''
     runHook preInstallCheck
-
     export HOME="$TMPDIR/home"
     mkdir -p "$HOME"
-
-    if ! "$out/bin/zap-cli" --version; then
-      "$out/bin/zap-cli" -v
-    fi
-
+    "$out/bin/zap-cli" --version
+    "$out/bin/zap-cli" selfCheck --zcl matter --no-emoji
     runHook postInstallCheck
   '';
 
-  meta = with lib; {
-    description = "Prebuilt ZAP release assets packaged for Project CHIP";
+  meta = {
+    description = "Standalone ZAP CLI for Project CHIP";
     homepage = "https://github.com/project-chip/zap";
-    license = licenses.asl20;
+    license = lib.licenses.asl20;
     mainProgram = "zap-cli";
-    platforms = builtins.attrNames sources;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
   };
 }

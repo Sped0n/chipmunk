@@ -1,0 +1,36 @@
+diff --git a/lib-es5/index.js b/lib-es5/index.js
+--- a/lib-es5/index.js
++++ b/lib-es5/index.js
+@@ -157,6 +157,7 @@ async function exec(argvOrOptions) {
+             // Enhanced SEA mode — use walker pipeline.
+             // seaEnhanced validates the host Node version and minTargetMajor itself.
+             await (0, sea_1.seaEnhanced)(inputFin, {
++                useLocalNode: true,
+                 targets,
+                 signature: flags.signature,
+                 marker,
+diff --git a/lib-es5/sea.js b/lib-es5/sea.js
+--- a/lib-es5/sea.js
++++ b/lib-es5/sea.js
+@@ -325,6 +325,7 @@
+     }
+     // copy the executable as the output executable
+     await (0, promises_1.copyFile)(nodePath, outPath);
++    await (0, promises_1.chmod)(outPath, 0o755);
+     log_1.log.info(`Injecting the blob into ${outPath}...`);
+     // No pre-strip of the downloaded node binary's signature on macOS:
+     // the final `codesign -f --sign -` in signMacOSIfNeeded force-replaces
+@@ -627,7 +628,12 @@
+         // compiled with USE_MAIN_CONTEXT_DEFAULT_LOADER, which is routed
+         // to the default ESM loader.
+         const bootstrapPath = (0, path_1.join)(tmpDir, 'sea-main.js');
+-        await (0, promises_1.copyFile)((0, path_1.join)(__dirname, '..', 'prelude', 'sea-bootstrap.bundle.js'), bootstrapPath);
++        const bootstrap = await (0, promises_1.readFile)((0, path_1.join)(__dirname, '..', 'prelude', 'sea-bootstrap.bundle.js'), 'utf8');
++        // zlib rejects a zero-byte output limit even for empty packaged files.
++        await (0, promises_1.writeFile)(bootstrapPath, bootstrap.replaceAll(
++            'this._decompress(slice, { maxOutputLength });',
++            'this._decompress(slice, { maxOutputLength: Math.max(maxOutputLength, 1) });'
++        ));
+         // Build sea-config.json.
+         //
+         // useCodeCache is forwarded from the user's seaConfig (defaulting to
