@@ -110,16 +110,11 @@ jobs:
             ccache-${{ runner.os }}-${{ runner.arch }}-${{ matrix.package.name }}-
             ccache-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install build tools
-        run: nix profile add --inputs-from . nixpkgs#ccache
-
-      - name: Add Nix profile binaries to PATH
-        run: echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
-
-      - name: Reset ccache stats
+      - &reset-ccache-stats
+        name: Reset ccache stats
         run: |
-          set -euo pipefail
-          sudo --preserve-env=CCACHE_DIR "$(command -v ccache)" -z
+          ccache=$(nix build --inputs-from . 'nixpkgs#ccache^out' --no-link --print-out-paths)
+          sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" -z
 
       - name: Build package
         id: package
@@ -141,16 +136,17 @@ jobs:
           NICHE_SECRET_ACCESS_KEY: ${{ secrets.NICHE_SECRET_ACCESS_KEY }}
           NICHE_SIGNING_KEY: ${{ secrets.NICHE_SIGNING_KEY }}
 
-      - name: Show ccache stats
-        if: ${{ always() }}
+      - &show-ccache-stats
+        name: Trim ccache and show stats
+        if: ${{ always() && steps.ccache-restore.outcome == 'success' }}
         run: |
-          set -euo pipefail
-          sudo --preserve-env=CCACHE_DIR,CCACHE_MAX_SIZE "$(command -v ccache)" -M "$CCACHE_MAX_SIZE"
-          sudo --preserve-env=CCACHE_DIR "$(command -v ccache)" -c
-          sudo --preserve-env=CCACHE_DIR "$(command -v ccache)" -svv
+          ccache=$(nix build --inputs-from . 'nixpkgs#ccache^out' --no-link --print-out-paths)
+          sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" -c
+          sudo --preserve-env=CCACHE_DIR "$ccache/bin/ccache" -svv
 
-      - name: Save ccache
-        if: &save-ccache-condition success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+      - &save-ccache
+        name: Save ccache
+        if: success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
         uses: ./.github/actions/save-ccache
         with:
           directory: ${{ env.CCACHE_DIR }}
@@ -160,6 +156,8 @@ jobs:
     needs: prepare
     name: image (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    env:
+      CCACHE_DIR: /nix/var/cache/ccache
     strategy:
       fail-fast: false
       matrix:
@@ -181,19 +179,22 @@ jobs:
         with:
           extra_nix_config: *nix-extra-conf
 
-      - name: Restore compiler cache
+      - name: Restore ccache
         id: ccache-restore
         uses: ./.github/actions/restore-ccache
         with:
+          directory: ${{ env.CCACHE_DIR }}
           max-size: 1G
-          key: ccache-image-${{ runner.arch }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
-          restore-keys: ccache-image-${{ runner.arch }}-
+          key: ccache-image-v2-${{ runner.arch }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
+          restore-keys: ccache-image-v2-${{ runner.arch }}-
+
+      - *reset-ccache-stats
 
       - name: Build image and controller
         id: image
         run: |
-          nix build -L .#docker-image --out-link image --cores 4 --max-jobs 1
-          nix build -L .#chip-host-tools --out-link host-tools --cores 4 --max-jobs 1
+          nix build -L .#docker-image --out-link image --cores 4 --max-jobs 1 --option extra-sandbox-paths "$CCACHE_DIR"
+          nix build -L .#chip-host-tools --out-link host-tools --cores 4 --max-jobs 1 --option extra-sandbox-paths "$CCACHE_DIR"
           image_name=$(nix eval --raw .#docker-image.imageName)
           image_tag=$(nix eval --raw .#docker-image.imageTag)
           echo "name=$image_name" >> "$GITHUB_OUTPUT"
@@ -235,7 +236,7 @@ jobs:
           while IFS= read -r package; do
             installables+=(".#packages.${{ matrix.system }}.$package")
           done <<< "$package_names"
-          paths=$(nix build --no-link --print-out-paths "${installables[@]}" | sort -u)
+          paths=$(nix build --no-link --print-out-paths --option extra-sandbox-paths "$CCACHE_DIR" "${installables[@]}" | sort -u)
           printf 'paths<<EOF\n%s\nEOF\n' "$paths" >> "$GITHUB_OUTPUT"
 
       - name: Publish examples to Nix cache
@@ -264,11 +265,9 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-      - name: Save compiler cache
-        if: *save-ccache-condition
-        uses: ./.github/actions/save-ccache
-        with:
-          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+      - *show-ccache-stats
+
+      - *save-ccache
 
   publish-image:
     needs: image
