@@ -54,7 +54,7 @@ jobs:
             http-connections = 64
             max-substitution-jobs = 64
             extra-substituters = https://niche.sped0n.com?priority=30
-            extra-trusted-public-keys = niche.sped0n.com-1:hXK6A4GMOzYpSNE6+mqwsifvXpeCcz54xLfurp7e1QE=
+            extra-trusted-public-keys = niche.sped0n.com-2:wrRwxgkQxFtFAklOqLo6NI43FNcx0k2JvZ5mY2CMWl4=
 
       - name: Run prek checks
         run: |
